@@ -1158,55 +1158,52 @@ export class BaseConnection extends EventEmitter {
         return `${this.credentials.host}:${this.credentials.port}:${this.credentials.username}`;
     }
 
-    protected getOptimizedAlgorithms(): any[] {
-        // Cisco legacy devices we saw require SHA1 KEX and ssh-rsa host key,
-        // while still using AES CTR ciphers.
-        const ciscoLegacyKex = ['diffie-hellman-group14-sha1', 'diffie-hellman-group-exchange-sha1'];
+		protected getOptimizedAlgorithms(): any[] {
+				const ciscoLegacyProfile = {
+						serverHostKey: ['ssh-rsa'],
+						cipher: ['aes128-ctr', 'aes192-ctr', 'aes256-ctr'],
+						hmac: ['hmac-sha2-256', 'hmac-sha2-512', 'hmac-sha1', 'hmac-sha1-96'],
+						kex: ['diffie-hellman-group14-sha1', 'diffie-hellman-group-exchange-sha1'],
+				};
 
-        // Only offer blowfish-cbc if the runtime actually supports it.
-        // In Node/OpenSSL cipher list this appears as "bf-cbc".
-        const hasBlowfish = crypto.getCiphers().some(c => c.toLowerCase() === 'bf-cbc');
+				// Only offer blowfish-cbc if runtime supports it (Node/OpenSSL shows it as "bf-cbc")
+				const hasBlowfish = crypto.getCiphers().some(c => c.toLowerCase() === 'bf-cbc');
+				const legacyCiphers = ['aes128-cbc', 'aes256-cbc', '3des-cbc'];
+				if (hasBlowfish) legacyCiphers.push('blowfish-cbc');
 
-        if (this.fastMode) {
-            return [
-                {
-                    serverHostKey: ['ssh-rsa', 'ecdsa-sha2-nistp256'],
-                    cipher: ['aes128-gcm@openssh.com', 'aes256-gcm@openssh.com', 'aes128-ctr', 'aes192-ctr', 'aes256-ctr'],
-                    hmac: [],
-                    kex: ['ecdh-sha2-nistp256', 'ecdh-sha2-nistp384', 'diffie-hellman-group14-sha256', ...ciscoLegacyKex],
-                }
-            ];
-        } else {
-            const legacyCiphers = ['aes128-cbc', 'aes256-cbc', '3des-cbc'];
-            if (hasBlowfish) {
-                legacyCiphers.push('blowfish-cbc');
-            }
+				if (this.fastMode) {
+						return [
+								{
+										serverHostKey: ['ssh-rsa', 'ecdsa-sha2-nistp256'],
+										cipher: ['aes128-gcm@openssh.com', 'aes256-gcm@openssh.com', 'aes128-ctr', 'aes192-ctr', 'aes256-ctr'],
+										hmac: [],
+										kex: ['ecdh-sha2-nistp256', 'ecdh-sha2-nistp384', 'diffie-hellman-group14-sha256']
+								},
+								// If fast profile fails, try Cisco legacy before CBC fallback
+								ciscoLegacyProfile,
+						];
+				}
 
-            return [
-                {
-                    serverHostKey: ['ssh-rsa', 'ecdsa-sha2-nistp256', 'ecdsa-sha2-nistp384', 'ecdsa-sha2-nistp521'],
-                    cipher: ['aes128-gcm@openssh.com', 'aes256-gcm@openssh.com', 'aes128-ctr', 'aes192-ctr', 'aes256-ctr'],
-                    hmac: [],
-                    kex: [
-                        'ecdh-sha2-nistp256',
-                        'ecdh-sha2-nistp384',
-                        'ecdh-sha2-nistp521',
-                        'diffie-hellman-group14-sha256',
-                        'diffie-hellman-group16-sha512',
-                        ...ciscoLegacyKex,
-                    ],
-                },
-                // Legacy fallback for older devices that need separate HMAC
-                {
-                    serverHostKey: ['ssh-rsa', 'ssh-dss'],
-                    cipher: legacyCiphers,
-                    hmac: ['hmac-sha2-256', 'hmac-sha1'],
-                    kex: ['diffie-hellman-group14-sha1', 'diffie-hellman-group1-sha1']
-                }
-            ];
-        }
-    }
+				return [
+						{
+								serverHostKey: ['ssh-rsa', 'ecdsa-sha2-nistp256', 'ecdsa-sha2-nistp384', 'ecdsa-sha2-nistp521'],
+								cipher: ['aes128-gcm@openssh.com', 'aes256-gcm@openssh.com', 'aes128-ctr', 'aes192-ctr', 'aes256-ctr'],
+								hmac: [],
+								kex: ['ecdh-sha2-nistp256', 'ecdh-sha2-nistp384', 'ecdh-sha2-nistp521', 'diffie-hellman-group14-sha256', 'diffie-hellman-group16-sha512']
+						},
 
+						// Cisco legacy: CTR ciphers + explicit HMAC + legacy KEX + ssh-rsa host key
+						ciscoLegacyProfile,
+
+						// Legacy CBC fallback (for devices that genuinely require CBC and separate HMAC)
+						{
+								serverHostKey: ['ssh-rsa', 'ssh-dss'],
+								cipher: legacyCiphers,
+								hmac: ['hmac-sha2-256', 'hmac-sha1'],
+								kex: ['diffie-hellman-group14-sha1', 'diffie-hellman-group1-sha1']
+						}
+				];
+		}
     // Static method to force cleanup connection pool
     static forceCleanupConnectionPool(): void {
         for (const [key, connection] of BaseConnection.connectionPool.entries()) {
