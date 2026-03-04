@@ -1178,8 +1178,7 @@ export class BaseConnection extends EventEmitter {
                 // Legacy fallback for older devices that need separate HMAC
                 {
                     serverHostKey: ['ssh-rsa', 'ssh-dss'],
-                //  cipher: ['aes128-cbc', 'aes256-cbc', '3des-cbc', 'blowfish-cbc'],
-										cipher: ['aes128-cbc', 'aes256-cbc', '3des-cbc'],
+                    cipher: ['aes128-cbc', 'aes256-cbc', '3des-cbc', 'blowfish-cbc'],
                     hmac: ['hmac-sha2-256', 'hmac-sha1'],
                     kex: ['diffie-hellman-group14-sha1', 'diffie-hellman-group1-sha1']
                 }
