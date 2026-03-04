@@ -1,5 +1,6 @@
 import { Client, ConnectConfig } from 'ssh2';
 import { EventEmitter } from 'events';
+import crypto from 'crypto';
 
 // Add logging support
 let Logger: any;
@@ -40,7 +41,7 @@ export function formatSSHPrivateKey(privateKey: string): string {
     if (formattedKey.includes('-----BEGIN') && formattedKey.includes('-----END')) {
         // Key appears to be in PEM format, validate and clean it
         const lines = formattedKey.split('\n');
-        
+
         // Check if this is a single-line key that needs to be properly formatted
         if (lines.length === 1) {
             // Handle single-line RSA key
@@ -78,7 +79,7 @@ export function formatSSHPrivateKey(privateKey: string): string {
             if (beginIndex !== -1 && endIndex !== -1 && endIndex > beginIndex) {
                 // Extract the key content between BEGIN and END markers
                 const keyLines = lines.slice(beginIndex, endIndex + 1);
-                
+
                 // Clean up each line - remove extra whitespace but preserve content
                 const cleanedLines = keyLines.map(line => {
                     if (line.includes('-----BEGIN') || line.includes('-----END')) {
@@ -88,17 +89,17 @@ export function formatSSHPrivateKey(privateKey: string): string {
                         return line.trim();
                     }
                 });
-                
+
                 // Reconstruct the key with proper formatting
                 formattedKey = cleanedLines.join('\n');
-                
+
                 // Ensure there's a newline at the end
                 if (!formattedKey.endsWith('\n')) {
                     formattedKey += '\n';
                 }
             }
         }
-        
+
         return formattedKey;
     }
 
@@ -129,7 +130,7 @@ export function validateSSHPrivateKey(privateKey: string): boolean {
     }
 
     const trimmedKey = privateKey.trim();
-    
+
     // Check for BEGIN marker
     if (!trimmedKey.includes('-----BEGIN')) {
         throw new Error('Private key must start with -----BEGIN marker');
@@ -319,7 +320,7 @@ export class BaseConnection extends EventEmitter {
             if (!this.credentials.privateKey) {
                 throw new Error('SSH private key is required for private key authentication');
             }
-            
+
             try {
                 // Validate the private key format
                 validateSSHPrivateKey(this.credentials.privateKey);
@@ -413,12 +414,12 @@ export class BaseConnection extends EventEmitter {
                 Logger.debug(`Attempting connection with algorithm config ${i + 1}/${algorithmConfigs.length}`, {
                     algorithms: algorithmConfigs[i]
                 });
-                
+
                 await this.tryConnectWithConfig(algorithmConfigs[i]);
-                
+
                 // Session preparation with separate timeout after successful SSH connection
                 await this.sessionPreparationWithTimeout();
-                
+
                 Logger.info('SSH connection established successfully', {
                     host: this.credentials.host,
                     port: this.credentials.port,
@@ -426,14 +427,14 @@ export class BaseConnection extends EventEmitter {
                     authMethod: this.credentials.authMethod,
                     algorithmIndex: i + 1
                 });
-                
+
                 // Add to connection pool if enabled
                 if (this.connectionPooling) {
                     const connectionKey = this.getConnectionKey();
                     BaseConnection.connectionPool.set(connectionKey, this);
                     Logger.debug('Added connection to pool', { connectionKey });
                 }
-                
+
                 this.lastSuccessfulAlgorithmIndex = i;
                 return;
             } catch (error) {
@@ -443,7 +444,7 @@ export class BaseConnection extends EventEmitter {
                     port: this.credentials.port,
                     authMethod: this.credentials.authMethod
                 });
-                
+
                 if (i === algorithmConfigs.length - 1) {
                     Logger.error('All connection attempts failed', {
                         host: this.credentials.host,
@@ -462,7 +463,7 @@ export class BaseConnection extends EventEmitter {
     private async tryConnectWithConfig(algorithms: any): Promise<void> {
         return new Promise((resolve, reject) => {
             // Use faster timeout for connection attempts
-            const connectionTimeout = this.fastMode ? 
+            const connectionTimeout = this.fastMode ?
                 Math.min(this.timeout, 8000) : this.timeout;
 
             Logger.debug('Preparing SSH connection configuration', {
@@ -479,13 +480,13 @@ export class BaseConnection extends EventEmitter {
                 port: this.credentials.port,
                 username: this.credentials.username,
                 readyTimeout: connectionTimeout,
-                keepaliveInterval: this.credentials.keepAlive ? 
+                keepaliveInterval: this.credentials.keepAlive ?
                     (this.fastMode ? 60000 : 30000) : undefined,
                 algorithms: algorithms,
                 // Optimize settings for faster connection
                 hostHash: 'md5',
                 // Add debug option for troubleshooting
-                debug: process.env.SSH_DEBUG === 'true' ? 
+                debug: process.env.SSH_DEBUG === 'true' ?
                     (msg: string) => Logger.debug('SSH2 Debug: ' + msg) : undefined
             };
 
@@ -496,19 +497,19 @@ export class BaseConnection extends EventEmitter {
                     reject(new Error('SSH private key is required for private key authentication'));
                     return;
                 }
-                
+
                 try {
                     // Validate and format the private key
                     validateSSHPrivateKey(this.credentials.privateKey);
                     const normalizedKey = formatSSHPrivateKey(this.credentials.privateKey);
-                    
+
                     Logger.debug('Private key validation and formatting successful', {
                         originalLength: this.credentials.privateKey.length,
                         formattedLength: normalizedKey.length,
                         hasBeginMarker: normalizedKey.includes('-----BEGIN'),
                         hasEndMarker: normalizedKey.includes('-----END')
                     });
-                    
+
                     connectConfig.privateKey = normalizedKey;
                 } catch (keyError) {
                     Logger.error('Private key validation failed', {
@@ -520,7 +521,7 @@ export class BaseConnection extends EventEmitter {
                     reject(new Error(`SSH private key validation failed: ${keyError instanceof Error ? keyError.message : String(keyError)}`));
                     return;
                 }
-                
+
                 // Handle passphrase - only add if it's not empty
                 if (this.credentials.passphrase && this.credentials.passphrase.trim() !== '') {
                     connectConfig.passphrase = this.credentials.passphrase;
@@ -530,10 +531,10 @@ export class BaseConnection extends EventEmitter {
                 } else {
                     Logger.debug('No passphrase provided for private key');
                 }
-                
+
                 // For key-based auth, try to disable password auth to avoid prompts
                 connectConfig.tryKeyboard = false;
-                
+
                 Logger.debug('Configured SSH private key authentication', {
                     keyLength: this.credentials.privateKey.length,
                     hasPassphrase: !!connectConfig.passphrase,
@@ -546,7 +547,7 @@ export class BaseConnection extends EventEmitter {
                     return;
                 }
                 connectConfig.password = this.credentials.password;
-                
+
                 Logger.debug('Configured SSH password authentication', {
                     passwordLength: this.credentials.password.length
                 });
@@ -572,7 +573,7 @@ export class BaseConnection extends EventEmitter {
                     username: this.credentials.username,
                     authMethod: this.credentials.authMethod
                 });
-                
+
                 clearTimeout(timeoutId);
                 this.lastActivity = Date.now();
                 this.isConnected = true;
@@ -586,13 +587,13 @@ export class BaseConnection extends EventEmitter {
                     port: this.credentials.port,
                     username: this.credentials.username,
                     authMethod: this.credentials.authMethod,
-                    level: error.level || 'unknown'
+                    level: (error as any).level || 'unknown'
                 });
-                
+
                 clearTimeout(timeoutId);
-                
+
                 // Provide more specific error messages for common issues
-                let enhancedError = error;
+                let enhancedError: any = error;
                 if (error.message.includes('All configured authentication methods failed')) {
                     enhancedError = new Error(`Authentication failed: ${error.message}. Please check your ${this.credentials.authMethod === 'privateKey' ? 'SSH private key and passphrase' : 'password'}.`);
                 } else if (error.message.includes('connect ECONNREFUSED')) {
@@ -602,7 +603,7 @@ export class BaseConnection extends EventEmitter {
                 } else if (error.message.includes('getaddrinfo ENOTFOUND')) {
                     enhancedError = new Error(`Host not found: Cannot resolve hostname ${this.credentials.host}. Please check the hostname or IP address.`);
                 }
-                
+
                 reject(enhancedError);
             });
 
@@ -614,7 +615,7 @@ export class BaseConnection extends EventEmitter {
                     promptCount: prompts.length,
                     authMethod: this.credentials.authMethod
                 });
-                
+
                 if (this.credentials.authMethod === 'password' && this.credentials.password) {
                     Logger.debug('Responding to keyboard-interactive with password');
                     // Respond to keyboard-interactive with password
@@ -640,7 +641,7 @@ export class BaseConnection extends EventEmitter {
                     port: this.credentials.port,
                     username: this.credentials.username
                 });
-                
+
                 this.client.connect(connectConfig);
             } catch (error) {
                 Logger.error('Failed to initiate SSH connection', {
@@ -648,7 +649,7 @@ export class BaseConnection extends EventEmitter {
                     host: this.credentials.host,
                     port: this.credentials.port
                 });
-                
+
                 clearTimeout(timeoutId);
                 reject(error);
             }
@@ -680,13 +681,13 @@ export class BaseConnection extends EventEmitter {
                 this.client.once('close', () => {
                     clearTimeout(disconnectTimeout);
                     this.isConnected = false;
-                    
+
                     // Remove from connection pool if it exists
                     if (this.connectionPooling) {
                         const connectionKey = this.getConnectionKey();
                         BaseConnection.connectionPool.delete(connectionKey);
                     }
-                    
+
                     resolve();
                 });
 
@@ -700,7 +701,7 @@ export class BaseConnection extends EventEmitter {
     public async sessionPreparation(): Promise<void> {
         // Create shell channel
         await this.createShellChannel();
-        
+
         if (this.fastMode) {
             // Fast mode: minimal setup for better performance
             await this.setBasePrompt();
@@ -725,7 +726,7 @@ export class BaseConnection extends EventEmitter {
 
                 this.currentChannel = channel;
                 this.currentChannel.setEncoding(this.encoding);
-                
+
                 // Reduced wait time for faster channel setup
                 const waitTime = this.fastMode ? 200 : 500;
                 setTimeout(() => {
@@ -739,14 +740,14 @@ export class BaseConnection extends EventEmitter {
         // Send a return to get the current prompt
         await this.writeChannel(this.returnChar);
         const output = await this.readChannel();
-        
+
         // Extract the base prompt from the output
         const lines = output.trim().split('\n');
         const lastLine = lines[lines.length - 1];
-        
+
         // Remove common prompt terminators to get base prompt
         this.basePrompt = lastLine.replace(/[>#$%]\s*$/, '');
-        
+
         // Set enabled and config prompts based on base prompt
         this.enabledPrompt = this.basePrompt + '#';
         this.configPrompt = this.basePrompt + '(config)#';
@@ -896,13 +897,13 @@ export class BaseConnection extends EventEmitter {
 
             // Send the command
             await this.writeChannel(command + this.newline);
-            
+
             // Use optimized timeout based on mode
             const timeout = this.fastMode ? Math.min(this.commandTimeout, 5000) : this.commandTimeout;
-            
+
             // Wait for response with timeout
             const output = await this.readUntilPrompt(undefined, timeout);
-            
+
             // Clean up the output
             const cleanOutput = this.sanitizeOutput(output, command);
 
@@ -931,7 +932,7 @@ export class BaseConnection extends EventEmitter {
             ];
 
             const hasError = errorPatterns.some(pattern => pattern.test(cleanOutput));
-            
+
             if (hasError) {
                 return {
                     command,
@@ -965,18 +966,18 @@ export class BaseConnection extends EventEmitter {
 
             // Enter configuration mode
             await this.enterConfigMode();
-            
+
             let allOutput = '';
             let hasError = false;
             let errorMessage = '';
-            
+
             // Send each configuration command
             for (const command of configCommands) {
                 try {
                     await this.writeChannel(command + this.newline);
                     const output = await this.readUntilPrompt(undefined, this.timeout);
                     allOutput += output;
-                    
+
                     // Check for error patterns in each command output
                     const errorPatterns = [
                         /invalid command/i,
@@ -989,7 +990,7 @@ export class BaseConnection extends EventEmitter {
                         /incomplete command/i,
                         /ambiguous command/i
                     ];
-                    
+
                     if (errorPatterns.some(pattern => pattern.test(output))) {
                         hasError = true;
                         errorMessage = `Error in command: ${command}`;
@@ -1001,7 +1002,7 @@ export class BaseConnection extends EventEmitter {
                     break;
                 }
             }
-            
+
             // Always try to exit configuration mode
             try {
                 await this.exitConfigMode();
@@ -1010,7 +1011,7 @@ export class BaseConnection extends EventEmitter {
                 hasError = true;
                 errorMessage = errorMessage || `Failed to exit configuration mode: ${exitError}`;
             }
-            
+
             // Clean up the output
             const cleanOutput = this.sanitizeOutput(allOutput, configCommands.join('; '));
 
@@ -1028,7 +1029,7 @@ export class BaseConnection extends EventEmitter {
             } catch (exitError) {
                 // Ignore exit errors during error handling
             }
-            
+
             return {
                 command: configCommands.join('; '),
                 output: '',
@@ -1057,24 +1058,24 @@ export class BaseConnection extends EventEmitter {
     protected sanitizeOutput(output: string, command: string): string {
         // Escape special regex characters in the command
         const escapedCommand = command.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        
+
         // Remove the command echo
         let cleanOutput = output.replace(new RegExp(escapedCommand, 'g'), '');
-        
+
         // Remove prompts (escape special chars in prompts too)
         const escapedBasePrompt = this.basePrompt.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         const escapedEnabledPrompt = this.enabledPrompt.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         const escapedConfigPrompt = this.configPrompt.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        
+
         cleanOutput = cleanOutput.replace(new RegExp(escapedBasePrompt + '[>#$%]', 'g'), '');
         cleanOutput = cleanOutput.replace(new RegExp(escapedEnabledPrompt, 'g'), '');
         cleanOutput = cleanOutput.replace(new RegExp(escapedConfigPrompt, 'g'), '');
-        
+
         // Remove extra whitespace and newlines
         cleanOutput = cleanOutput.replace(/^\s+|\s+$/g, '');
         cleanOutput = cleanOutput.replace(/\r\n/g, '\n');
         cleanOutput = cleanOutput.replace(/\r/g, '\n');
-        
+
         return cleanOutput;
     }
 
@@ -1103,11 +1104,11 @@ export class BaseConnection extends EventEmitter {
             if (!this.isAlive()) {
                 return false;
             }
-            
+
             // Send a simple command to check if the connection is responsive
             await this.writeChannel(this.returnChar);
             const response = await this.readChannel(5000);
-            
+
             // If we get any response, the connection is alive
             return response.length > 0;
         } catch (error) {
@@ -1115,7 +1116,7 @@ export class BaseConnection extends EventEmitter {
         }
     }
 
-    getDeviceType(): string {
+    getDeviceType(): boolean | string {
         return this.credentials.deviceType;
     }
 
@@ -1158,27 +1159,47 @@ export class BaseConnection extends EventEmitter {
     }
 
     protected getOptimizedAlgorithms(): any[] {
+        // Cisco legacy devices we saw require SHA1 KEX and ssh-rsa host key,
+        // while still using AES CTR ciphers.
+        const ciscoLegacyKex = ['diffie-hellman-group14-sha1', 'diffie-hellman-group-exchange-sha1'];
+
+        // Only offer blowfish-cbc if the runtime actually supports it.
+        // In Node/OpenSSL cipher list this appears as "bf-cbc".
+        const hasBlowfish = crypto.getCiphers().some(c => c.toLowerCase() === 'bf-cbc');
+
         if (this.fastMode) {
             return [
                 {
                     serverHostKey: ['ssh-rsa', 'ecdsa-sha2-nistp256'],
                     cipher: ['aes128-gcm@openssh.com', 'aes256-gcm@openssh.com', 'aes128-ctr', 'aes192-ctr', 'aes256-ctr'],
                     hmac: [],
-                    kex: ['ecdh-sha2-nistp256', 'ecdh-sha2-nistp384', 'diffie-hellman-group14-sha256']
+                    kex: ['ecdh-sha2-nistp256', 'ecdh-sha2-nistp384', 'diffie-hellman-group14-sha256', ...ciscoLegacyKex],
                 }
             ];
         } else {
+            const legacyCiphers = ['aes128-cbc', 'aes256-cbc', '3des-cbc'];
+            if (hasBlowfish) {
+                legacyCiphers.push('blowfish-cbc');
+            }
+
             return [
                 {
                     serverHostKey: ['ssh-rsa', 'ecdsa-sha2-nistp256', 'ecdsa-sha2-nistp384', 'ecdsa-sha2-nistp521'],
                     cipher: ['aes128-gcm@openssh.com', 'aes256-gcm@openssh.com', 'aes128-ctr', 'aes192-ctr', 'aes256-ctr'],
                     hmac: [],
-                    kex: ['ecdh-sha2-nistp256', 'ecdh-sha2-nistp384', 'ecdh-sha2-nistp521', 'diffie-hellman-group14-sha256', 'diffie-hellman-group16-sha512']
+                    kex: [
+                        'ecdh-sha2-nistp256',
+                        'ecdh-sha2-nistp384',
+                        'ecdh-sha2-nistp521',
+                        'diffie-hellman-group14-sha256',
+                        'diffie-hellman-group16-sha512',
+                        ...ciscoLegacyKex,
+                    ],
                 },
                 // Legacy fallback for older devices that need separate HMAC
                 {
                     serverHostKey: ['ssh-rsa', 'ssh-dss'],
-                    cipher: ['aes128-cbc', 'aes256-cbc', '3des-cbc', 'blowfish-cbc'],
+                    cipher: legacyCiphers,
                     hmac: ['hmac-sha2-256', 'hmac-sha1'],
                     kex: ['diffie-hellman-group14-sha1', 'diffie-hellman-group1-sha1']
                 }
@@ -1192,7 +1213,7 @@ export class BaseConnection extends EventEmitter {
             connection.disconnect();
             BaseConnection.connectionPool.delete(key);
         }
-        
+
         if (BaseConnection.poolCleanupInterval) {
             clearInterval(BaseConnection.poolCleanupInterval);
             BaseConnection.poolCleanupInterval = null;
@@ -1209,7 +1230,7 @@ export class BaseConnection extends EventEmitter {
 
     private async sessionPreparationWithTimeout(): Promise<void> {
         const sessionTimeout = this.fastMode ? 5000 : 10000; // Separate timeout for session prep
-        
+
         Logger.debug('Starting session preparation with timeout', {
             timeout: sessionTimeout,
             fastMode: this.fastMode
@@ -1239,4 +1260,4 @@ export class BaseConnection extends EventEmitter {
                 });
         });
     }
-} 
+}
